@@ -89,6 +89,7 @@ if ENABLE_PROFILE_DETECTION:
             mirror_buf = image.Image(img.width(), img.height(), img.format())
         return mirror_buf
 
+
 print(face_cascade, profile_cascade)
 
 # FPS clock
@@ -105,7 +106,7 @@ def detect_features(img):
     for d in DETECTORS:
         if not d.get("mirror", False):
             rects = img.find_features(
-                d['cascade'], threshold=d['th'], scale_factor=d['sf']
+                d["cascade"], threshold=d["th"], scale_factor=d["sf"]
             )
 
         elif ENABLE_PROFILE_DETECTION:
@@ -113,7 +114,7 @@ def detect_features(img):
             mirror_buf.replace(image=img, hint=image.HMIRROR)
 
             rects = mirror_buf.find_features(
-                d['cascade'], threshold=d['th'], scale_factor=d['sf']
+                d["cascade"], threshold=d["th"], scale_factor=d["sf"]
             )
 
             # mirror found rects
@@ -122,7 +123,7 @@ def detect_features(img):
 
         if rects:  # return
             print(f"{d['name']} profile detected")
-            return d['name'], rects
+            return d["name"], rects
 
     else:
         print("No objects detected")

@@ -16,9 +16,9 @@ import traceback
 
 # ---- Konfig ----
 PROJECT_ROOT = Path(__file__).resolve().parent
-XML_DIR = PROJECT_ROOT / "data" / "haarcascades"
-CONVERTER_PATH = PROJECT_ROOT / "data" / "haar2c.py"
-OUTPUT_DIR = PROJECT_ROOT / "data" / "haarcascades_bin"
+XML_DIR = PROJECT_ROOT / "haarcascades"
+CONVERTER_PATH = PROJECT_ROOT / "haar2c.py"
+OUTPUT_DIR = PROJECT_ROOT / "haarcascades_bin"
 STAGES = 0  # 0 => använd max antal steg i kaskaden
 
 
