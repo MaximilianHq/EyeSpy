@@ -29,8 +29,7 @@ sensor.set_framesize(sensor.HQVGA)
 sensor.set_pixformat(sensor.GRAYSCALE)
 
 # load haar cascade
-face_cascade = image.HaarCascade(
-    "/rom/haarcascade_frontalface.cascade", stages=25)
+face_cascade = image.HaarCascade("/rom/haarcascade_frontalface.cascade", stages=25)
 
 # set cascade model options
 DETECTORS = [
@@ -118,8 +117,7 @@ def detect_features(img):
             )
 
             # mirror found rects
-            rects = [(img.width() - (x + w), y, w, h)
-                     for (x, y, w, h) in rects]
+            rects = [(img.width() - (x + w), y, w, h) for (x, y, w, h) in rects]
 
         if rects:  # return
             print(f"{d['name']} profile detected")
@@ -129,10 +127,18 @@ def detect_features(img):
         print("No objects detected")
         return None, []
 
+def get_error(rect, img_w:int, img_h:int):
+    cx = rect[0] + rect[2] // 2
+    cy = rect[1] + rect[3] // 2
+    err_x = cx - img_w // 2
+    err_y = cy - img_h // 2
+    return err_x, err_y
 
-def construct_packet():
-    return
-    pkt = struct.pack()
+if ENABLE_UART_COMM:
+
+    def send_packet(pkt):
+        pass
+    
 
 
 while True:
@@ -146,6 +152,12 @@ while True:
         # get center pos
         cx = r[0] + r[2] // 2
         cy = r[1] + r[3] // 2
+
+        err_x, err_y = get_error(r, img.width(), img.height())
+
+        if ENABLE_UART_COMM:
+            pkt = struct.pack("<B", ord('$'), , err_x, err_y)
+            send_packet(pkt)
 
         if ENABLE_DRAW_BOX:
             img.draw_rectangle(r)
