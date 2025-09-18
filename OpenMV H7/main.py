@@ -6,10 +6,12 @@ import image
 import struct
 from pyb import UART
 
+FACE_STEPS = 25
 FACE_SF = 1.25
-FACE_TH = 0.75
+FACE_TH = 0.5
+PROFILE_STEPS = 25
 PROFILE_SF = 1.25
-PROFILE_TH = 0.75
+PROFILE_TH = 0.5
 
 ########## options ##########
 ENABLE_UART_COMM = True
@@ -25,11 +27,13 @@ sensor.reset()
 sensor.set_contrast(3)
 sensor.set_gainceiling(16)
 # HQVGA and GRAYSCALE best for face tracking
-sensor.set_framesize(sensor.HQVGA)
+sensor.set_framesize(sensor.QVGA)
 sensor.set_pixformat(sensor.GRAYSCALE)
 
 # load haar cascade
-face_cascade = image.HaarCascade("/rom/haarcascade_frontalface.cascade", stages=25)
+face_cascade = image.HaarCascade(
+    "/rom/haarcascade_frontalface.cascade", stages=FACE_STEPS
+)
 
 # set cascade model options
 DETECTORS = [
@@ -46,7 +50,7 @@ if ENABLE_PROFILE_DETECTION:
 
     # load haar cascade
     profile_cascade = image.HaarCascade(
-        "haarcascades/haarcascade_profileface.cascade", stages=25
+        "haarcascades/haarcascade_profileface.cascade", stages=PROFILE_STEPS
     )
 
     # set cascade model options
@@ -127,18 +131,17 @@ def detect_features(img):
         print("No objects detected")
         return None, []
 
-def get_error(rect, img_w:int, img_h:int):
+
+def get_error(rect, img_w: int, img_h: int):
     cx = rect[0] + rect[2] // 2
     cy = rect[1] + rect[3] // 2
     err_x = cx - img_w // 2
     err_y = cy - img_h // 2
     return err_x, err_y
 
-if ENABLE_UART_COMM:
 
-    def send_packet(pkt):
-        pass
-    
+if ENABLE_UART_COMM:
+    uart = UART(3, baudrate=9600, timeout_char=200)
 
 
 while True:
@@ -156,8 +159,9 @@ while True:
         err_x, err_y = get_error(r, img.width(), img.height())
 
         if ENABLE_UART_COMM:
-            pkt = struct.pack("<B", ord('$'), , err_x, err_y)
-            send_packet(pkt)
+            pkt = struct.pack("<BBhh", ord("$"), ord(name[0]), err_x, err_y)
+            uart.write(pkt)
+            print(f"TX: {list(pkt)}")
 
         if ENABLE_DRAW_BOX:
             img.draw_rectangle(r)
