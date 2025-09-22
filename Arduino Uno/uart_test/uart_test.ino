@@ -21,7 +21,7 @@ void loop() {
     // Serial.print(pkt.start);
 
     if (pkt.start == '$') {
-      // Now you have the fields directly
+      // Now you have the fields directly (ligma)
       Serial.println(String("Name: ") + pkt.name);
       Serial.println(String("ErrX: ") + pkt.err_x);
       Serial.println(String("ErrY: ") + pkt.err_y);
