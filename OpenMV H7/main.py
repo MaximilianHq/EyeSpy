@@ -4,6 +4,7 @@ import sensor
 import time
 import image
 import struct
+import gc
 from pyb import UART
 
 FACE_STEPS = 25
@@ -14,7 +15,8 @@ PROFILE_SF = 1.25
 PROFILE_TH = 0.5
 
 ########## options ##########
-ENABLE_UART_COMM = False
+USE_COLOR_CASCADE = True  # False requires sensor.(HQVGA)
+ENABLE_UART_COMM = True
 ENABLE_PROFILE_DETECTION = True
 ENABLE_DRAW_BOX = True
 ENABLE_DRAW_CROSS = True
@@ -28,7 +30,10 @@ sensor.set_contrast(3)
 sensor.set_gainceiling(16)
 # HQVGA and GRAYSCALE best for face tracking
 sensor.set_framesize(sensor.QVGA)
-sensor.set_pixformat(sensor.GRAYSCALE)
+sensor.set_pixformat(sensor.RGB565)
+
+if not USE_COLOR_CASCADE:
+    grey_buf = image.Image(sensor.width(), sensor.height(), sensor.GRAYSCALE)
 
 # load haar cascade
 face_cascade = image.HaarCascade(
@@ -185,7 +190,11 @@ def main():
 
         # Capture snapshot
         img = sensor.snapshot()
-        name, rect = detect_features(img)
+        if USE_COLOR_CASCADE:
+            name, rect = detect_features(img)
+        else:
+            grey_buf.replace(image=img, hint=image.GRAYSCALE)
+            name, rect = detect_features(grey_buf)
 
         for r in rect:
             # get center pos
@@ -211,6 +220,8 @@ def main():
 
         if ENABLE_PRINT_FPS:
             print(clock.fps())
+
+        gc.collect()
 
 
 if __name__ == "__main__":

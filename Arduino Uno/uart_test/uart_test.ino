@@ -5,6 +5,7 @@ struct __attribute__((packed)) Packet {
   char name;
   int16_t err_x;
   int16_t err_y;
+  int16_t dist;
 };
 
 Packet pkt;
@@ -25,6 +26,7 @@ void loop() {
       Serial.println(String("Name: ") + pkt.name);
       Serial.println(String("ErrX: ") + pkt.err_x);
       Serial.println(String("ErrY: ") + pkt.err_y);
+      Serial.println(String("Distance: ") + pkt.dist);
     }
     else{
       Serial.print("fel");
