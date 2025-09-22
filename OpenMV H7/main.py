@@ -14,7 +14,7 @@ PROFILE_SF = 1.25
 PROFILE_TH = 0.5
 
 ########## options ##########
-ENABLE_UART_COMM = True
+ENABLE_UART_COMM = False
 ENABLE_PROFILE_DETECTION = True
 ENABLE_DRAW_BOX = True
 ENABLE_DRAW_CROSS = True
@@ -140,33 +140,78 @@ def get_error(rect, img_w: int, img_h: int):
     return err_x, err_y
 
 
+def calibrate_focal_length(known_face_height_cm=25.0, known_distance_cm=30.0):
+    fl = []
+    while True:
+        clock.tick()
+
+        # Capture snapshot
+        img = sensor.snapshot()
+        name, rect = detect_features(img)
+        for r in rect:
+            face_height_px = r[3]
+            if face_height_px > 0:
+                f_px = (face_height_px * known_distance_cm) / known_face_height_cm
+                fl.append(f_px)
+                if len(fl) > 10:
+                    return sum(fl) / len(fl)
+
+
+distance_history = []
+
+
+def get_distance(rect):
+    FACE_HEIGHT_CM = 25.0
+    FOCAL_LENGTH = 195
+
+    face_height_px = rect[3]
+    if face_height_px == 0:
+        return None
+
+    distance_cm = (FACE_HEIGHT_CM * FOCAL_LENGTH) / face_height_px
+    distance_history.append(distance_cm)
+    if len(distance_history) > 20:
+        distance_history.pop(0)
+    return sum(distance_history) / len(distance_history)
+
+
 if ENABLE_UART_COMM:
     uart = UART(3, baudrate=9600, timeout_char=200)
 
 
-while True:
-    clock.tick()
+def main():
+    while True:
+        clock.tick()
 
-    # Capture snapshot
-    img = sensor.snapshot()
-    name, rect = detect_features(img)
+        # Capture snapshot
+        img = sensor.snapshot()
+        name, rect = detect_features(img)
 
-    for r in rect:
-        # get center pos
-        cx = r[0] + r[2] // 2
-        cy = r[1] + r[3] // 2
+        for r in rect:
+            # get center pos
+            cx = r[0] + r[2] // 2
+            cy = r[1] + r[3] // 2
 
-        err_x, err_y = get_error(r, img.width(), img.height())
+            err_x, err_y = get_error(r, img.width(), img.height())
+            distance = get_distance(r)
 
-        if ENABLE_UART_COMM:
-            pkt = struct.pack("<BBhh", ord("$"), ord(name[0]), err_x, err_y)
-            uart.write(pkt)
-            print(f"TX: {list(pkt)}")
+            print(f"err x: {err_x}, err y: {err_y}, distance: {distance:.2f} cm")
 
-        if ENABLE_DRAW_BOX:
-            img.draw_rectangle(r)
-        if ENABLE_DRAW_CROSS:
-            img.draw_cross(cx, cy, size=8)
+            if ENABLE_UART_COMM:
+                pkt = struct.pack(
+                    "<BBhhh", ord("$"), ord(name[0]), err_x, err_y, int(distance)
+                )
+                uart.write(pkt)
+                print(f"TX: {list(pkt)}")
 
-    if ENABLE_PRINT_FPS:
-        print(clock.fps())
+            if ENABLE_DRAW_BOX:
+                img.draw_rectangle(r)
+            if ENABLE_DRAW_CROSS:
+                img.draw_cross(cx, cy, size=8)
+
+        if ENABLE_PRINT_FPS:
+            print(clock.fps())
+
+
+if __name__ == "__main__":
+    main()
