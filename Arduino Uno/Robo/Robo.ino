@@ -1,5 +1,6 @@
 #include <Servo.h>
 #include <math.h>
+#include <ServoEasing.hpp>
 
 #define SERVO1 2
 #define SERVO2 3
@@ -7,9 +8,9 @@
 #define SERVO4 5
 
 // ====== Servo-klass ======
-class CustomServo {
+class CustomServo : public ServoEasing {
   public:
-    Servo servo;
+    //Servo servo;
     float angle_offset;
     float angle_current;
     float angle_max;
@@ -20,14 +21,15 @@ class CustomServo {
         angle_max(angle_max), angle_min(angle_min) {}
 
     void attach(int pin) {
-      servo.attach(pin);
+      //servo.attach(pin);
+      attach(pin);
       write(angle_current);
     }
 
     void write(float ang) {
       float output = ang + angle_offset;          // lägg till offset först
       output = constrain(output, angle_min, angle_max); // begränsa inom servoområdet
-      servo.write(output);
+      easeTo(output,40);
       angle_current = ang;  // spara “logiskt” värde (utan offset)
     }
 };
@@ -144,6 +146,11 @@ void setup() {
   s2.attach(SERVO2);
   s3.attach(SERVO3);
   s4.attach(SERVO4);
+  
+  s1.setEasingType(EASE_CUBIC_IN_OUT);
+  s2.setEasingType(EASE_CUBIC_IN_OUT);
+  s3.setEasingType(EASE_CUBIC_IN_OUT);
+  s4.setEasingType(EASE_CUBIC_IN_OUT);
 
   // initposition
   currentPos = {0, 20, 25};
