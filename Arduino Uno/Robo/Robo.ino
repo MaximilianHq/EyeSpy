@@ -4,6 +4,7 @@
 #define SERVO1 2
 #define SERVO2 3
 #define SERVO3 4
+#define SERVO4 5
 
 // ====== Servo-klass ======
 class CustomServo {
@@ -24,15 +25,17 @@ class CustomServo {
     }
 
     void write(float ang) {
-      angle_current = constrain(ang, angle_min, angle_max);
-      servo.write(angle_current + angle_offset);
-      angle_current = ang;
+      float output = ang + angle_offset;          // lägg till offset först
+      output = constrain(output, angle_min, angle_max); // begränsa inom servoområdet
+      servo.write(output);
+      angle_current = ang;  // spara “logiskt” värde (utan offset)
     }
 };
 
 CustomServo s1(0, 180);
-CustomServo s2(0, 180);
-CustomServo s3(0, 180);
+CustomServo s2(0, 180, 10);
+CustomServo s3(0, 180, 45);
+CustomServo s4(0,180);
 
 float L1 = 20.0;
 float L2 = 20.0;
@@ -41,6 +44,7 @@ struct Angles {
   float s1;
   float s2;
   float s3;
+  float s4;
 };
 
 struct Point {
@@ -77,6 +81,8 @@ Angles get_angles(float x, float y, float z) {
   if (fabs(angles.s1) < 1e-3) angles.s1 = 90;
   angles.s2 = (a + b) * 180.0 / PI;
   angles.s3 = (PI/2 - 2*b) * 180.0 / PI;
+  float ang_s4 = 180-angles.s2-angles.s3;
+  angles.s4 = map(ang_s4, 0, 180, 180, 0); // inverted
   return angles;
 }
 
@@ -114,6 +120,7 @@ void updateMotion() {
   s1.write(a.s1);
   s2.write(a.s2);
   s3.write(a.s3);
+  s4.write(a.s4);
 
   Serial.print("Steg "); Serial.print(currentStep);
   Serial.print(": X="); Serial.print(currentPos.x);
@@ -122,6 +129,7 @@ void updateMotion() {
   Serial.print(" | S1="); Serial.print(a.s1);
   Serial.print(" S2="); Serial.print(a.s2);
   Serial.print(" S3="); Serial.println(a.s3);
+  Serial.print(" S4="); Serial.println(a.s4);
 
   currentStep++;
   if (currentStep >= stepCount) {
@@ -135,6 +143,7 @@ void setup() {
   s1.attach(SERVO1);
   s2.attach(SERVO2);
   s3.attach(SERVO3);
+  s4.attach(SERVO4);
 
   // initposition
   currentPos = {0, 20, 25};
@@ -154,9 +163,9 @@ void loop() {
 
     // skapa slumpmässig ny målpunkt
     Point B;
-    B.x = random(-10, 11);
-    B.y = random(15,25);
-    B.z = random(20, 35);
+    B.x = random(-20, 20);
+    B.y = random(0,30);
+    B.z = random(15, 35);
 
     generatePath(B);
   }
