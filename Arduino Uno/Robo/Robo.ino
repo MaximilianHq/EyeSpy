@@ -15,6 +15,7 @@ class CustomServo : public ServoEasing {
     float angle_current;
     float angle_max;
     float angle_min;
+    float speed = 40;
 
     CustomServo(float angle_min, float angle_max, float angle_offset = 0, float angle = 90)
       : angle_offset(angle_offset), angle_current(angle),
@@ -22,14 +23,14 @@ class CustomServo : public ServoEasing {
 
     void attach(int pin) {
       //servo.attach(pin);
-      attach(pin);
+      ServoEasing::attach(pin);
       write(angle_current);
     }
 
     void write(float ang) {
       float output = ang + angle_offset;          // lägg till offset först
       output = constrain(output, angle_min, angle_max); // begränsa inom servoområdet
-      easeTo(output,40);
+      startEaseTo(output,speed, START_UPDATE_BY_INTERRUPT);
       angle_current = ang;  // spara “logiskt” värde (utan offset)
     }
 };
@@ -88,56 +89,12 @@ Angles get_angles(float x, float y, float z) {
   return angles;
 }
 
-// ===== generera bana (från aktuell position!) =====
-void generatePath(Point end) {
-  currentStart = currentPos; // börja där vi faktiskt är
-  currentEnd   = end;
-  currentStep  = 0;
-  motionActive = true;
-
-  Serial.print("Ny bana -> ");
-  Serial.print("("); Serial.print(currentStart.x);
-  Serial.print(", "); Serial.print(currentStart.y);
-  Serial.print(", "); Serial.print(currentStart.z);
-  Serial.print(") → ("); Serial.print(end.x);
-  Serial.print(", "); Serial.print(end.y);
-  Serial.print(", "); Serial.print(end.z);
-  Serial.println(")");
-}
-
-// ===== kör kontinuerlig rörelse =====
-void updateMotion() {
-  if (!motionActive) return;
-
-  unsigned long now = millis();
-  if (now - lastStepTime < STEP_DELAY) return; // 50 ms mellan steg
-  lastStepTime = now;
-
-  float t = (float)currentStep / (stepCount - 1);
-  currentPos.x = currentStart.x + t * (currentEnd.x - currentStart.x);
-  currentPos.y = currentStart.y + t * (currentEnd.y - currentStart.y);
-  currentPos.z = currentStart.z + t * (currentEnd.z - currentStart.z);
-
-  Angles a = get_angles(currentPos.x, currentPos.y, currentPos.z);
-  s1.write(a.s1);
-  s2.write(a.s2);
-  s3.write(a.s3);
-  s4.write(a.s4);
-
-  Serial.print("Steg "); Serial.print(currentStep);
-  Serial.print(": X="); Serial.print(currentPos.x);
-  Serial.print(" Y="); Serial.print(currentPos.y);
-  Serial.print(" Z="); Serial.print(currentPos.z);
-  Serial.print(" | S1="); Serial.print(a.s1);
-  Serial.print(" S2="); Serial.print(a.s2);
-  Serial.print(" S3="); Serial.println(a.s3);
-  Serial.print(" S4="); Serial.println(a.s4);
-
-  currentStep++;
-  if (currentStep >= stepCount) {
-    // sluta inte helt — håll positionen tills nästa bana kommer
-    motionActive = false;
-  }
+void move_servos(Point P){
+  Angles ang = get_angles(P.x, P.y, P.z);
+  s1.write(ang.s1);
+  s2.write(ang.s2);
+  s3.write(ang.s3);
+  s4.write(ang.s4);
 }
 
 void setup() {
@@ -159,21 +116,17 @@ void setup() {
 
   Serial.println("Reaktiv rörelse redo (ny bana = direkt ny riktning)");
 }
+unsigned long lastUpdate = 0;
 
 void loop() {
   unsigned long now = millis();
-  updateMotion();
-
-  // generera ny bana var 0.5 s (test)
-  if (now - lastPathUpdate > PATH_INTERVAL) {
-    lastPathUpdate = now;
-
-    // skapa slumpmässig ny målpunkt
-    Point B;
-    B.x = random(-20, 20);
-    B.y = random(0,30);
-    B.z = random(15, 35);
-
-    generatePath(B);
+  if (now - lastUpdate >= PATH_INTERVAL) {
+    lastUpdate = now;
   }
+  // skapa slumpmässig ny målpunkt
+  Point B;
+  B.x = random(-20, 20);
+  B.y = random(0,30);
+  B.z = random(15, 35);
+  move_servos(B);
 }
