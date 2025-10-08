@@ -8,36 +8,11 @@
 #define SERVO4 5
 
 // ====== Servo-klass ======
-class CustomServo : public ServoEasing {
-  public:
-    ServoEasing servo;
-    float angle_offset;
-    float angle_current;
-    float angle_max;
-    float angle_min;
-    float speed = 40;
 
-    CustomServo(float angle_min, float angle_max, float angle_offset = 0, float angle = 90)
-      : angle_offset(angle_offset), angle_current(angle),
-        angle_max(angle_max), angle_min(angle_min) {}
-
-    void attach(int pin) {
-      servo.attach(pin,90);
-      servo.write(angle_current);
-    }
-
-    void write(float ang) {
-      float output = ang + angle_offset;          // lägg till offset först
-      output = constrain(output, angle_min, angle_max); // begränsa inom servoområdet
-      servo.startEaseTo(output,speed, START_UPDATE_BY_INTERRUPT);
-      angle_current = ang;  // spara “logiskt” värde (utan offset)
-    }
-};
-
-CustomServo s1(0, 180);
-CustomServo s2(0, 180, 10);
-CustomServo s3(0, 180, 45);
-CustomServo s4(0,180);
+ServoEasing s1;
+ServoEasing s2;
+ServoEasing s3;
+ServoEasing s4;
 
 float L1 = 20.0;
 float L2 = 20.0;
@@ -90,10 +65,10 @@ Angles get_angles(float x, float y, float z) {
 
 void move_servos(Point P){
   Angles ang = get_angles(P.x, P.y, P.z);
-  s1.write(ang.s1);
-  s2.write(ang.s2);
-  s3.write(ang.s3);
-  s4.write(ang.s4);
+  s1.startEaseTo(ang.s1);
+  s2.startEaseTo(ang.s2);
+  s3.startEaseTo(ang.s3);
+  s4.startEaseTo(ang.s4);
 
   Serial.println("Hej");
 
@@ -107,10 +82,10 @@ void move_servos(Point P){
 void setup() {
   Serial.begin(9600);
   Serial.println("Attaching Servos...");
-  s1.attach(SERVO1);
-  s2.attach(SERVO2);
-  s3.attach(SERVO3);
-  s4.attach(SERVO4);
+  s1.attach(SERVO1,90);
+  s2.attach(SERVO2,90);
+  s3.attach(SERVO3,90);
+  s4.attach(SERVO4,90);
   
   s1.setEasingType(EASE_CUBIC_IN_OUT);
   s2.setEasingType(EASE_CUBIC_IN_OUT);
