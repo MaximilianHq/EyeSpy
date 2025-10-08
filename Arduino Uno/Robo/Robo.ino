@@ -1,4 +1,4 @@
-#include <Servo.h>
+//#include <Servo.h>
 #include <math.h>
 #include <ServoEasing.hpp>
 
@@ -10,7 +10,7 @@
 // ====== Servo-klass ======
 class CustomServo : public ServoEasing {
   public:
-    //Servo servo;
+    ServoEasing servo;
     float angle_offset;
     float angle_current;
     float angle_max;
@@ -22,15 +22,14 @@ class CustomServo : public ServoEasing {
         angle_max(angle_max), angle_min(angle_min) {}
 
     void attach(int pin) {
-      //servo.attach(pin);
-      ServoEasing::attach(pin);
-      write(angle_current);
+      servo.attach(pin,90);
+      servo.write(angle_current);
     }
 
     void write(float ang) {
       float output = ang + angle_offset;          // lägg till offset först
       output = constrain(output, angle_min, angle_max); // begränsa inom servoområdet
-      startEaseTo(output,speed, START_UPDATE_BY_INTERRUPT);
+      servo.startEaseTo(output,speed, START_UPDATE_BY_INTERRUPT);
       angle_current = ang;  // spara “logiskt” värde (utan offset)
     }
 };
@@ -107,6 +106,7 @@ void move_servos(Point P){
 
 void setup() {
   Serial.begin(9600);
+  Serial.println("Attaching Servos...");
   s1.attach(SERVO1);
   s2.attach(SERVO2);
   s3.attach(SERVO3);
@@ -117,10 +117,14 @@ void setup() {
   s3.setEasingType(EASE_CUBIC_IN_OUT);
   s4.setEasingType(EASE_CUBIC_IN_OUT);
 
+  enableServoEasingInterrupt();
+
   // initposition
   currentPos = {0, 20, 25};
   currentStart = currentPos;
   currentEnd = currentPos;
+
+  //synchronizeAllServosStartAndWaitForCompletion();
 
   Serial.println("Reaktiv rörelse redo (ny bana = direkt ny riktning)");
 }
