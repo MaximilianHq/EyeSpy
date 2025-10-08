@@ -13,6 +13,7 @@ FACE_TH = 0.5
 PROFILE_STEPS = 25
 PROFILE_SF = 1.25
 PROFILE_TH = 0.5
+DISTANCE_DETECTION_THRESHOLD = 60
 
 ########## options ##########
 USE_COLOR_CASCADE = True  # False requires sensor.(HQVGA)
@@ -141,7 +142,7 @@ def get_error(rect, img_w: int, img_h: int):
     cx = rect[0] + rect[2] // 2
     cy = rect[1] + rect[3] // 2
     err_x = cx - img_w // 2
-    err_y = cy - img_h // 2
+    err_y = img_h // 2 - cy
     return err_x, err_y
 
 
@@ -174,21 +175,30 @@ def get_distance(rect):
         return None
 
     distance_cm = (FACE_HEIGHT_CM * FOCAL_LENGTH) / face_height_px
-    distance_history.append(distance_cm)
-    if len(distance_history) > 20:
-        distance_history.pop(0)
-    return sum(distance_history) / len(distance_history)
+    if distance_cm < DISTANCE_DETECTION_THRESHOLD:
+        distance_history.append(distance_cm)
+        if len(distance_history) > 20:
+            distance_history.pop(0)
+
+    return (
+        sum(distance_history) / len(distance_history) if len(distance_history) else None
+    )
 
 
 if ENABLE_UART_COMM:
     uart = UART(3, baudrate=9600, timeout_char=200)
 
+    def make_packet(name, err_x, err_y, distance):
+        pkt = struct.pack("<BBhhh", ord("$"), ord(name[0]), err_x, err_y, int(distance))
+        checksum = sum(pkt[1:]) & 0xFF  # summera alla bytes utom start='$'
+        pkt += struct.pack("<B", checksum)
+        return pkt
+
 
 def main():
+    last_tx = 0
     while True:
         clock.tick()
-
-        # Capture snapshot
         img = sensor.snapshot()
         if USE_COLOR_CASCADE:
             name, rect = detect_features(img)
@@ -197,21 +207,25 @@ def main():
             name, rect = detect_features(grey_buf)
 
         for r in rect:
-            # get center pos
             cx = r[0] + r[2] // 2
             cy = r[1] + r[3] // 2
 
             err_x, err_y = get_error(r, img.width(), img.height())
             distance = get_distance(r)
 
-            print(f"err x: {err_x}, err y: {err_y}, distance: {distance:.2f} cm")
+            (
+                print(f"err x: {err_x}, err y: {err_y}, distance: {distance:.2f} cm")
+                if distance
+                else print("Incomplete data")
+            )
 
-            if ENABLE_UART_COMM:
-                pkt = struct.pack(
-                    "<BBhhh", ord("$"), ord(name[0]), err_x, err_y, int(distance)
-                )
-                uart.write(pkt)
-                print(f"TX: {list(pkt)}")
+            if ENABLE_UART_COMM and distance:
+                pkt = make_packet(name, err_x, err_y, distance)
+                now = time.ticks_ms()
+                if time.ticks_diff(now, last_tx) >= 1000:  # 1 Hz
+                    uart.write(pkt)
+                    print(f"TX: {list(pkt)}")
+                    last_tx = now
 
             if ENABLE_DRAW_BOX:
                 img.draw_rectangle(r)
