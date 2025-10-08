@@ -95,6 +95,14 @@ void move_servos(Point P){
   s2.write(ang.s2);
   s3.write(ang.s3);
   s4.write(ang.s4);
+
+  Serial.println("Hej");
+
+  Serial.println(s1.getCurrentAngle());
+  Serial.println(s2.getCurrentAngle());
+  Serial.println(s3.getCurrentAngle());
+  Serial.println(s4.getCurrentAngle());
+  //Serial.Println(s5.getCurrentAngle())
 }
 
 void setup() {
