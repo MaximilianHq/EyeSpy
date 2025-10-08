@@ -2,9 +2,9 @@
 #include <math.h>
 #include <ServoEasing.hpp>
 
-#define SERVO1 2
+#define SERVO1 10
 #define SERVO2 3
-#define SERVO3 4
+#define SERVO3 9
 #define SERVO4 5
 
 // ====== Servo-klass ======
@@ -82,8 +82,8 @@ void move_servos(Point P){
 void setup() {
   Serial.begin(9600);
   Serial.println("Attaching Servos...");
-  s1.attach(SERVO1,90);
-  s2.attach(SERVO2,90);
+  if (!s1.attach(10, 90)) Serial.println("s1 attach failed!");
+  if (!s2.attach(SERVO2, 90)) Serial.println("s2 attach failed!");
   s3.attach(SERVO3,90);
   s4.attach(SERVO4,90);
   
