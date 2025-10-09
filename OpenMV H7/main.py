@@ -146,7 +146,7 @@ def get_error(rect, img_w: int, img_h: int):
     return err_x, err_y
 
 
-def calibrate_focal_length(known_face_height_cm=25.0, known_distance_cm=30.0):
+def calibrate_focal_length(known_face_height_cm=25.0, known_distance_cm=25.0):
     fl = []
     while True:
         clock.tick()
@@ -177,7 +177,7 @@ def get_distance(rect):
     distance_cm = (FACE_HEIGHT_CM * FOCAL_LENGTH) / face_height_px
     if distance_cm < DISTANCE_DETECTION_THRESHOLD:
         distance_history.append(distance_cm)
-        if len(distance_history) > 20:
+        if len(distance_history) > 2:
             distance_history.pop(0)
 
     return (

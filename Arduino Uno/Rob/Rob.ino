@@ -1,6 +1,7 @@
 #include <Servo.h>
 #include <math.h>
 #include <Optional.h>
+#include <SoftwareSerial.h>
 
 #define SERVO1 2
 #define SERVO2 3
@@ -8,6 +9,8 @@
 #define SERVO4 5
 
 #define BAUD_UART 9600
+
+SoftwareSerial UART(A1, A2); // RX, TX (välj två digitalpinnar)
 
 struct __attribute__((packed)) Packet
 {
@@ -53,7 +56,7 @@ public:
 CustomServo s1(0, 180);
 CustomServo s2(0, 180, 10);
 CustomServo s3(0, 180, 45);
-CustomServo s4(0, 180, -45);
+CustomServo s4(0, 180, -10);
 
 float L1 = 20.0;
 float L2 = 20.0;
@@ -84,7 +87,10 @@ unsigned long lastStepTime = 0;
 const unsigned long STEP_DELAY = 0; // 0.05 s mellan steg
 unsigned long lastPathUpdate = 0;
 const unsigned long PATH_INTERVAL = 1000; // ny bana var 0.5 s
-const int WANTED_DIST = 40;
+const int WANTED_DIST = 50;
+static float prev_s1 = 90;          // spara föregående vinkel
+const float DEADZONE_CM = 5.0;      // radie i cm runt origo
+const float MAX_DELTA_S1 = 5.0;    // max vinkeländring i grader
 
 // ===== hjälpfunktioner =====
 Angles get_angles(float x, float y, float z)
@@ -94,7 +100,7 @@ Angles get_angles(float x, float y, float z)
     float h = sqrt(r * r + z * z);
     float a = atan2(z, r);
 
-    float arg = h / (2 * L1); 
+    float arg = h / (2 * L1);
     if (arg > 1.0)
         arg = 1.0;
     if (arg < -1.0)
@@ -104,22 +110,50 @@ Angles get_angles(float x, float y, float z)
     angles.s1 = atan2(y, x) * 180.0 / PI;
     if (fabs(angles.s1) < 1e-3)
         angles.s1 = 90;
-    angles.s2 = (a + b) * 180.0 / PI;
-    angles.s3 = (PI / 2 - 2 * b) * 180.0 / PI;
+
+    // === NYTT: stabilisering av S1 ===
+
+    // deadzone: om nära origo -> håll kvar föregående vinkel
+    if (r < DEADZONE_CM) {
+        angles.s1 = prev_s1;
+    }
+
+    // max tillåten förändring per steg
+    float delta = angles.s1 - prev_s1;
+    if (delta > MAX_DELTA_S1) {
+        angles.s1 = prev_s1 + MAX_DELTA_S1;
+    } else if (delta < -MAX_DELTA_S1) {
+        angles.s1 = prev_s1 - MAX_DELTA_S1;
+    }
+
+    prev_s1 = angles.s1; // uppdatera
+    // === SLUT NYTT ===
+
+    angles.s2 = constrain((a+b)*180.0/PI, 0, 180);
+    angles.s3 = constrain((PI/2 - 2*b)*180.0/PI, 0, 180);
     float ang_s4 = 180 - angles.s2 - angles.s3;
     angles.s4 = map(ang_s4, 0, 180, 180, 0); // inverted
     return angles;
 }
+
 
 // ===== generera bana (från aktuell position!) =====
 void generatePath(Packet pkt)
 {
     currentStart = currentPos; // börja där vi faktiskt är
     Point end;
-    end.x = currentPos.x + pkt.err_x / 30;
-    end.y = currentPos.y + (WANTED_DIST - pkt.dist)/10;
-    end.z = currentPos.z + pkt.err_y / 30;
-    Serial.println(end.z);
+    end.y = currentPos.y + (pkt.dist-WANTED_DIST)/3;
+    int base_div = 30;
+    float factor = (float)WANTED_DIST / max(1, pkt.dist); 
+    // blir >1 om pkt.dist < WANTED_DIST
+
+    int div_xy = base_div * factor;  
+    // större nämnare när distansen är liten → mindre rörelse
+
+    end.x = currentPos.x + pkt.err_x / base_div;
+    end.z = currentPos.z + pkt.err_y / base_div;
+
+
     currentEnd = end;
     currentStep = 0;
     motionActive = true;
@@ -190,7 +224,7 @@ void updateMotion()
 void setup()
 {
     Serial.begin(9600);
-    Serial1.begin(BAUD_UART);
+    UART.begin(BAUD_UART);
     s1.attach(SERVO1);
     s2.attach(SERVO2);
     s3.attach(SERVO3);
@@ -210,21 +244,21 @@ void setup()
 
 Optional<Packet> read_port()
 {
-    while (Serial1.available())
+    while (UART.available())
     {
-        if (Serial1.peek() != '$')
+        if (UART.peek() != '$')
         {
-            Serial1.read(); // kasta skräp
+            UART.read(); // kasta skräp
             continue;
         }
 
-        if (Serial1.available() < sizeof(Packet))
+        if (UART.available() < sizeof(Packet))
         {
             return Optional<Packet>(); // vänta tills hela paketet finns
         }
 
         Packet pkt;
-        int n = Serial1.readBytes((char *)&pkt, sizeof(Packet));
+        int n = UART.readBytes((char *)&pkt, sizeof(Packet));
         if (n != sizeof(Packet))
         {
             return Optional<Packet>(); // ofullständigt paket
