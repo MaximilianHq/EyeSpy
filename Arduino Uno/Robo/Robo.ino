@@ -2,9 +2,9 @@
 #include <math.h>
 #include <ServoEasing.hpp>
 
-#define SERVO1 10
+#define SERVO1 2
 #define SERVO2 3
-#define SERVO3 9
+#define SERVO3 4
 #define SERVO4 5
 
 // ====== Servo-klass ======
@@ -13,6 +13,7 @@ ServoEasing s1;
 ServoEasing s2;
 ServoEasing s3;
 ServoEasing s4;
+//ServoEasing s5;
 
 float L1 = 20.0;
 float L2 = 20.0;
@@ -42,6 +43,7 @@ const unsigned long STEP_DELAY = 20; // 0.05 s mellan steg
 unsigned long lastPathUpdate = 0;
 const unsigned long PATH_INTERVAL = 1000; // ny bana var 0.5 s
 
+
 // ===== hjälpfunktioner =====
 Angles get_angles(float x, float y, float z) {
   Angles angles;
@@ -56,8 +58,8 @@ Angles get_angles(float x, float y, float z) {
 
   angles.s1 = atan2(y, x) * 180.0 / PI;
   if (fabs(angles.s1) < 1e-3) angles.s1 = 90;
-  angles.s2 = (a + b) * 180.0 / PI;
-  angles.s3 = (PI/2 - 2*b) * 180.0 / PI;
+  angles.s2 = (a + b) * 180.0 / PI + 10;
+  angles.s3 = (PI/2 - 2*b) * 180.0 / PI  + 45;
   float ang_s4 = 180-angles.s2-angles.s3;
   angles.s4 = map(ang_s4, 0, 180, 180, 0); // inverted
   return angles;
@@ -65,12 +67,13 @@ Angles get_angles(float x, float y, float z) {
 
 void move_servos(Point P){
   Angles ang = get_angles(P.x, P.y, P.z);
-  s1.startEaseTo(ang.s1);
-  s2.startEaseTo(ang.s2);
-  s3.startEaseTo(ang.s3);
-  s4.startEaseTo(ang.s4);
-
-  Serial.println("Hej");
+  s1.setEaseTo(ang.s1, 50);
+  s2.setEaseTo(ang.s2, s1.mMillisForCompleteMove);
+  s3.setEaseTo(ang.s3, s1.mMillisForCompleteMove);
+  s4.setEaseTo(ang.s4, s1.mMillisForCompleteMove);
+  //s5.startEaseTo(ang.s5);
+  // starta alla samtidigt
+  synchronizeAllServosAndStartInterrupt();
 
   Serial.println(s1.getCurrentAngle());
   Serial.println(s2.getCurrentAngle());
@@ -82,16 +85,17 @@ void move_servos(Point P){
 void setup() {
   Serial.begin(9600);
   Serial.println("Attaching Servos...");
-  if (!s1.attach(10, 90)) Serial.println("s1 attach failed!");
-  if (!s2.attach(SERVO2, 90)) Serial.println("s2 attach failed!");
-  s3.attach(SERVO3,90);
-  s4.attach(SERVO4,90);
+  s1.attach(SERVO1, 90);
+  s2.attach(SERVO2, 90);
+  s3.attach(SERVO3, 90);
+  s4.attach(SERVO4, 90);
+  //s5.attach(SERVO5,90);
   
   s1.setEasingType(EASE_CUBIC_IN_OUT);
   s2.setEasingType(EASE_CUBIC_IN_OUT);
   s3.setEasingType(EASE_CUBIC_IN_OUT);
   s4.setEasingType(EASE_CUBIC_IN_OUT);
-
+  //s5.setEasingType(EASE_CUBIC_IN_OUT);
   enableServoEasingInterrupt();
 
   // initposition
@@ -99,21 +103,17 @@ void setup() {
   currentStart = currentPos;
   currentEnd = currentPos;
 
-  //synchronizeAllServosStartAndWaitForCompletion();
-
-  Serial.println("Reaktiv rörelse redo (ny bana = direkt ny riktning)");
+  move_servos(currentPos);
 }
-unsigned long lastUpdate = 0;
 
 void loop() {
-  unsigned long now = millis();
-  if (now - lastUpdate >= PATH_INTERVAL) {
-    lastUpdate = now;
-  }
-  // skapa slumpmässig ny målpunkt
-  Point B;
-  B.x = random(-20, 20);
-  B.y = random(0,30);
-  B.z = random(15, 35);
-  move_servos(B);
+  // Exempel: byt mål hela tiden utan att vänta
+  Point P1 = {5, 5, 30};
+  move_servos(P1);
+  delay(2000);   // kort delay, men rörelsen kommer avbrytas om nästa kommando ges
+
+  Point P3 = {-10, 10, 25};
+  move_servos(P3);
+  delay(2000);
+
 }
