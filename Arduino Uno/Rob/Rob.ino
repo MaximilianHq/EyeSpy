@@ -7,6 +7,7 @@
 #define SERVO2 3
 #define SERVO3 4
 #define SERVO4 5
+#define SERVO5 6
 
 #define BAUD_UART 9600
 
@@ -56,7 +57,8 @@ public:
 CustomServo s1(0, 180);
 CustomServo s2(0, 180, 10);
 CustomServo s3(0, 180, 45);
-CustomServo s4(0, 180, -10);
+CustomServo s4(0, 180, -40);
+CustomServo s5(0, 180, 0);
 
 float L1 = 20.0;
 float L2 = 20.0;
@@ -67,6 +69,7 @@ struct Angles
     float s2;
     float s3;
     float s4;
+    float s5;
 };
 
 struct Point
@@ -75,6 +78,8 @@ struct Point
     float y;
     float z;
 };
+
+const Angles home_pos = {90, 90, 45, 45, 90};
 
 // ==== rörelseparametrar ====
 const int MAX_STEPS = 5;
@@ -88,9 +93,10 @@ const unsigned long STEP_DELAY = 0; // 0.05 s mellan steg
 unsigned long lastPathUpdate = 0;
 const unsigned long PATH_INTERVAL = 1000; // ny bana var 0.5 s
 const int WANTED_DIST = 50;
-static float prev_s1 = 90;          // spara föregående vinkel
-const float DEADZONE_CM = 5.0;      // radie i cm runt origo
-const float MAX_DELTA_S1 = 5.0;    // max vinkeländring i grader
+static float prev_s1 = 90;      // spara föregående vinkel
+const float DEADZONE_CM = 5.0;  // radie i cm runt origo
+const float MAX_DELTA_S1 = 5.0; // max vinkeländring i grader
+const int NO_DETECT_TIMEOUT = 8000;
 
 // ===== hjälpfunktioner =====
 Angles get_angles(float x, float y, float z)
@@ -114,45 +120,52 @@ Angles get_angles(float x, float y, float z)
     // === NYTT: stabilisering av S1 ===
 
     // deadzone: om nära origo -> håll kvar föregående vinkel
-    if (r < DEADZONE_CM) {
+    if (r < DEADZONE_CM)
+    {
         angles.s1 = prev_s1;
     }
 
     // max tillåten förändring per steg
     float delta = angles.s1 - prev_s1;
-    if (delta > MAX_DELTA_S1) {
+    if (delta > MAX_DELTA_S1)
+    {
         angles.s1 = prev_s1 + MAX_DELTA_S1;
-    } else if (delta < -MAX_DELTA_S1) {
+    }
+    else if (delta < -MAX_DELTA_S1)
+    {
         angles.s1 = prev_s1 - MAX_DELTA_S1;
     }
 
     prev_s1 = angles.s1; // uppdatera
     // === SLUT NYTT ===
 
-    angles.s2 = constrain((a+b)*180.0/PI, 0, 180);
-    angles.s3 = constrain((PI/2 - 2*b)*180.0/PI, 0, 180);
+    angles.s2 = constrain((a + b) * 180.0 / PI, 0, 180);
+    angles.s3 = constrain((PI / 2 - 2 * b) * 180.0 / PI, 0, 180);
     float ang_s4 = 180 - angles.s2 - angles.s3;
     angles.s4 = map(ang_s4, 0, 180, 180, 0); // inverted
+    angles.s5 = angles.s1;
     return angles;
 }
-
 
 // ===== generera bana (från aktuell position!) =====
 void generatePath(Packet pkt)
 {
     currentStart = currentPos; // börja där vi faktiskt är
     Point end;
-    end.y = currentPos.y + (pkt.dist-WANTED_DIST)/3;
+    end.y = currentPos.y + (pkt.dist - WANTED_DIST) / 3;
+    if (end.y < 5)
+    {
+        end.y = 5;
+    }
     int base_div = 30;
-    float factor = (float)WANTED_DIST / max(1, pkt.dist); 
+    float factor = pkt.dist / (float)WANTED_DIST;
     // blir >1 om pkt.dist < WANTED_DIST
 
-    int div_xy = base_div * factor;  
+    int div_xy = base_div * factor;
     // större nämnare när distansen är liten → mindre rörelse
 
     end.x = currentPos.x + pkt.err_x / base_div;
     end.z = currentPos.z + pkt.err_y / base_div;
-
 
     currentEnd = end;
     currentStep = 0;
@@ -195,6 +208,7 @@ void updateMotion()
     s2.write(a.s2);
     s3.write(a.s3);
     s4.write(a.s4);
+    s5.write(a.s5);
 
     Serial.print("Steg ");
     Serial.print(currentStep);
@@ -229,6 +243,7 @@ void setup()
     s2.attach(SERVO2);
     s3.attach(SERVO3);
     s4.attach(SERVO4);
+    s5.attach(SERVO5);
 
     // initposition
     currentPos = {0, 20, 25};
@@ -240,6 +255,7 @@ void setup()
     s2.write(90);
     s3.write(0);
     s4.write(90);
+    s5.write(90);
 }
 
 Optional<Packet> read_port()
@@ -287,6 +303,17 @@ Optional<Packet> read_port()
     return Optional<Packet>();
 }
 
+void goHome()
+{
+    Serial.println("Ingen data på 8 s -> hemposition");
+    s1.write(home_pos.s1);
+    s2.write(home_pos.s2);
+    s3.write(home_pos.s3);
+    s4.write(home_pos.s4);
+    s5.write(home_pos.s5);
+    motionActive = false; // stoppa ev. pågående bana
+}
+
 void loop()
 {
     Optional<Packet> opt_pkt = read_port();
@@ -294,12 +321,17 @@ void loop()
     unsigned long now = millis();
     updateMotion();
 
-    // generera ny bana var 0.5 s (test)
     if (opt_pkt.hasValue())
     {
         Serial.println("Got packet");
         Packet pkt = opt_pkt.getValue();
         lastPathUpdate = now;
         generatePath(pkt);
+    }
+
+    // nytt: gå hem via funktion
+    if (now - lastPathUpdate > NO_DETECT_TIMEOUT)
+    {
+        goHome();
     }
 }
