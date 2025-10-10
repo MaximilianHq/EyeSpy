@@ -1,5 +1,4 @@
-#include <Servo.h>
-#include <math.h>
+#include <ServoEasing.hpp>
 #include <Optional.h>
 #include <SoftwareSerial.h>
 
@@ -11,57 +10,25 @@
 
 #define BAUD_UART 9600
 
-SoftwareSerial UART(A1, A2); // RX, TX (välj två digitalpinnar)
+// ===== UART COMM =====
+SoftwareSerial UART(A1, A2); // (RX,TX)
 
 struct __attribute__((packed)) Packet
 {
-    uint8_t start;
-    uint8_t name;
-    int16_t err_x;
-    int16_t err_y;
-    int16_t dist;
-    uint8_t checksum;
+    uint8_t start;    // start byte [$]
+    uint8_t name;     // detected face
+    int16_t err_x;    // distance face from center
+    int16_t err_y;    // distance face from center
+    int16_t dist;     // distance face <-> camera
+    uint8_t checksum; // validation
 };
 
-Packet pkt;
-
-// ====== Servo-klass ======
-class CustomServo
-{
-public:
-    Servo servo;
-    float angle_offset;
-    float angle_current;
-    float angle_max;
-    float angle_min;
-
-    CustomServo(float angle_min, float angle_max, float angle_offset = 0, float angle = 90)
-        : angle_offset(angle_offset), angle_current(angle),
-          angle_max(angle_max), angle_min(angle_min) {}
-
-    void attach(int pin)
-    {
-        servo.attach(pin);
-        write(angle_current);
-    }
-
-    void write(float ang)
-    {
-        float output = ang + angle_offset;                // lägg till offset först
-        output = constrain(output, angle_min, angle_max); // begränsa inom servoområdet
-        servo.write(output);
-        angle_current = ang; // spara “logiskt” värde (utan offset)
-    }
-};
-
-CustomServo s1(0, 180);
-CustomServo s2(0, 180, 10);
-CustomServo s3(0, 180, 45);
-CustomServo s4(0, 180, -40);
-CustomServo s5(0, 180, 0);
-
-float L1 = 20.0;
-float L2 = 20.0;
+// ====== SERVOS ======
+ServoEasing s1;
+ServoEasing s2;
+ServoEasing s3;
+ServoEasing s4;
+ServoEasing s5;
 
 struct Angles
 {
@@ -72,6 +39,7 @@ struct Angles
     float s5;
 };
 
+// ===== COORDINATES =====
 struct Point
 {
     float x;
@@ -79,183 +47,213 @@ struct Point
     float z;
 };
 
-const Angles home_pos = {90, 90, 45, 45, 90};
+Point pos_current, pos_start, pos_end;
 
-// ==== rörelseparametrar ====
-const int MAX_STEPS = 5;
-Point currentStart, currentEnd;
-Point currentPos; // <- där vi faktiskt befinner oss just nu
-int stepCount = MAX_STEPS;
-int currentStep = 0;
-bool motionActive = false;
-unsigned long lastStepTime = 0;
-const unsigned long STEP_DELAY = 0; // 0.05 s mellan steg
-unsigned long lastPathUpdate = 0;
-const unsigned long PATH_INTERVAL = 1000; // ny bana var 0.5 s
-const int WANTED_DIST = 50;
-static float prev_s1 = 90;      // spara föregående vinkel
-const float DEADZONE_CM = 5.0;  // radie i cm runt origo
-const float MAX_DELTA_S1 = 5.0; // max vinkeländring i grader
-const int NO_DETECT_TIMEOUT = 8000;
+const unsigned int NO_DETECT_TIMEOUT = 8000; // camera input watchdog
+unsigned long last_path_update;              // camera input timer
+const Point pos_home = {0, 200, 250};        // return position
 
-// ===== hjälpfunktioner =====
-Angles get_angles(float x, float y, float z)
+const float LEN_ARM1 = 200; // lower arm length
+const float LEN_ARM2 = 200; // upper arm length
+
+// ===== PARAMS =====
+const int WANTED_DIST = 500;                // target distance[mm] face <-> camera
+const int DEADZONE_Y = 50;                  // Y-axis deadzone
+const float FEEDBACK_MULTIPLIER_Y = 1 / 3;  // camera feedback multiplier
+const float FEEDBACK_MULTIPLIER_XY = 1 / 3; // camera feedback multiplier
+const float SERVO_SPEED = 50;               // servo movement speed deg/s
+
+// ===== PROTOTYPES =====
+float rad2deg(const float val);                                 // radian to degrees conversion
+float deg2rad(const float val);                                 // deg to radian conversion
+Angles get_angles(const float x, const float y, const float z); // inverse kinematics implementation
+Point get_position(const Angles &ang);                          // forward kinematics for current position
+void generate_path(const Packet &pkt);                          // generate target position with camera feedback
+void update_motion();                                           // update motion
+void go_home();                                                 // move to default position
+Optional<Packet> read_port();                                   // read uart port
+
+// ===== SETUP =====
+void setup()
 {
-    Angles angles;
+    Serial.begin(9600);
+
+    pos_current = pos_home;
+    pos_start = pos_current;
+    pos_end = pos_current;
+
+    Angles setup_angles = get_angles(pos_home.x, pos_home.y, pos_home.z);
+
+    Serial.println("Attaching Servos...");
+    s1.attach(SERVO1, setup_angles.s1);
+    s2.attach(SERVO2, setup_angles.s2);
+    s3.attach(SERVO3, setup_angles.s3);
+    s4.attach(SERVO4, setup_angles.s4);
+    s5.attach(SERVO5, setup_angles.s5);
+
+    s1.setEasingType(EASE_CUBIC_IN_OUT);
+    s2.setEasingType(EASE_CUBIC_IN_OUT);
+    s3.setEasingType(EASE_CUBIC_IN_OUT);
+    s4.setEasingType(EASE_CUBIC_IN_OUT);
+    s5.setEasingType(EASE_CUBIC_IN_OUT);
+
+    synchronizeAllServosStartAndWaitForAllServosToStop();
+
+    Serial.println("Setup finished");
+}
+
+// ===== LOOP =====
+void loop()
+{
+    Optional<Packet> opt_pkt = read_port();
+
+    unsigned long now = millis();
+    update_motion();
+
+    if (opt_pkt.hasValue())
+    {
+        Serial.println("Got packet");
+        Packet pkt = opt_pkt.getValue();
+        last_path_update = now;
+        generate_path(pkt);
+    }
+
+    // nytt: gå hem via funktion
+    if (now - last_path_update > NO_DETECT_TIMEOUT)
+    {
+        go_home();
+    }
+}
+
+// ===== FUNCTIONS =====
+
+float rad2deg(const float val)
+{
+    return val * 180.0f / PI;
+}
+
+float deg2rad(const float val)
+{
+    return val * PI / 180.0f;
+}
+
+Angles get_angles(const float x, const float y, const float z)
+{
     float r = sqrt(x * x + y * y);
     float h = sqrt(r * r + z * z);
-    float a = atan2(z, r);
 
-    float arg = h / (2 * L1);
+    float arg = h / (LEN_ARM1 + LEN_ARM2);
     if (arg > 1.0)
         arg = 1.0;
     if (arg < -1.0)
         arg = -1.0;
+
+    float a = atan2(z, r);
     float b = acos(arg);
 
-    angles.s1 = atan2(y, x) * 180.0 / PI;
-    if (fabs(angles.s1) < 1e-3)
-        angles.s1 = 90;
+    float ang_s1 = atan2(y, x);
+    if (fabs(ang_s1) < 1e-3)
+        ang_s1 = PI / 2;
 
-    // === NYTT: stabilisering av S1 ===
+    float ang_s2 = a + b;
+    float ang_s3 = PI / 2 - 2 * b;
+    float ang_s4 = PI - ang_s2 - ang_s3;
 
-    // deadzone: om nära origo -> håll kvar föregående vinkel
-    if (r < DEADZONE_CM)
-    {
-        angles.s1 = prev_s1;
-    }
-
-    // max tillåten förändring per steg
-    float delta = angles.s1 - prev_s1;
-    if (delta > MAX_DELTA_S1)
-    {
-        angles.s1 = prev_s1 + MAX_DELTA_S1;
-    }
-    else if (delta < -MAX_DELTA_S1)
-    {
-        angles.s1 = prev_s1 - MAX_DELTA_S1;
-    }
-
-    prev_s1 = angles.s1; // uppdatera
-    // === SLUT NYTT ===
-
-    angles.s2 = constrain((a + b) * 180.0 / PI, 0, 180);
-    angles.s3 = constrain((PI / 2 - 2 * b) * 180.0 / PI, 0, 180);
-    float ang_s4 = 180 - angles.s2 - angles.s3;
-    angles.s4 = map(ang_s4, 0, 180, 180, 0); // inverted
+    Angles angles;
+    angles.s1 = constrain(rad2deg(ang_s1), 0, 180);
+    angles.s2 = constrain(rad2deg(ang_s2), 0, 180);
+    angles.s3 = constrain(rad2deg(ang_s3), 0, 180);
+    angles.s4 = map(rad2deg(ang_s4), 0, 180, 180, 0); // inverted
     angles.s5 = angles.s1;
     return angles;
 }
 
-// ===== generera bana (från aktuell position!) =====
-void generatePath(Packet pkt)
+Point get_position(const Angles &ang)
 {
-    currentStart = currentPos; // börja där vi faktiskt är
+    float s1 = deg2rad(ang.s1);
+    float s2 = deg2rad(ang.s2);
+    float s3 = deg2rad(ang.s3);
+
+    float r1 = LEN_ARM1 * cos(s2);
+    float z1 = LEN_ARM1 * sin(s2);
+
+    float r2 = LEN_ARM2 * cos(s2 + s3 - PI / 2);
+    float z2 = LEN_ARM2 * sin(s2 + s3 - PI / 2);
+
+    float r = r1 + r2;
+    float z = z1 + z2;
+
+    Point point;
+    point.x = r * cos(s1);
+    point.y = r * sin(s1);
+    point.z = z;
+    return point;
+}
+
+void generate_path(const Packet &pkt)
+{
+    Angles ang_current{
+        s1.getCurrentAngle(),
+        s2.getCurrentAngle(),
+        s3.getCurrentAngle(),
+        s4.getCurrentAngle(),
+        s5.getCurrentAngle()};
+    pos_current = get_position(ang_current);
+
     Point end;
-    end.y = currentPos.y + (pkt.dist - WANTED_DIST) / 3;
-    if (end.y < 5)
-    {
-        end.y = 5;
-    }
-    int base_div = 30;
+    end.y = max(DEADZONE_Y, pos_current.y + (pkt.dist - WANTED_DIST) * FEEDBACK_MULTIPLIER_Y);
+
     float factor = pkt.dist / (float)WANTED_DIST;
-    // blir >1 om pkt.dist < WANTED_DIST
+    float spd_xz = factor / FEEDBACK_MULTIPLIER_XY;
+    end.x = pos_current.x + pkt.err_x * spd_xz;
+    end.z = pos_current.z + pkt.err_y * spd_xz;
 
-    int div_xy = base_div * factor;
-    // större nämnare när distansen är liten → mindre rörelse
+    pos_start = pos_current;
+    pos_end = end;
 
-    end.x = currentPos.x + pkt.err_x / base_div;
-    end.z = currentPos.z + pkt.err_y / base_div;
-
-    currentEnd = end;
-    currentStep = 0;
-    motionActive = true;
-
-    Serial.print("Ny bana -> ");
-    Serial.print("(");
-    Serial.print(currentStart.x);
-    Serial.print(", ");
-    Serial.print(currentStart.y);
-    Serial.print(", ");
-    Serial.print(currentStart.z);
-    Serial.print(") → (");
-    Serial.print(end.x);
-    Serial.print(", ");
-    Serial.print(end.y);
-    Serial.print(", ");
-    Serial.print(end.z);
-    Serial.println(")");
+    Serial.println("Ny bana -> (" +
+                   String(pos_start.x) + ", " +
+                   String(pos_start.y) + ", " +
+                   String(pos_start.z) + ") → (" +
+                   String(end.x) + ", " +
+                   String(end.y) + ", " +
+                   String(end.z) + ")");
 }
 
-// ===== kör kontinuerlig rörelse =====
-void updateMotion()
+void update_motion()
 {
-    if (!motionActive)
-        return;
+    Angles a = get_angles(pos_end.x, pos_end.y, pos_end.z);
+    s1.setEaseTo(a.s1, SERVO_SPEED);
+    s2.setEaseTo(a.s2, s1.mMillisForCompleteMove);
+    s3.setEaseTo(a.s3, s1.mMillisForCompleteMove);
+    s4.setEaseTo(a.s4, s1.mMillisForCompleteMove);
+    s5.setEaseTo(a.s5, s1.mMillisForCompleteMove);
 
-    unsigned long now = millis();
-    if (now - lastStepTime < STEP_DELAY)
-        return; // 50 ms mellan steg
-    lastStepTime = now;
+    synchronizeAllServosAndStartInterrupt();
 
-    float t = (float)currentStep / (stepCount - 1);
-    currentPos.x = currentStart.x + t * (currentEnd.x - currentStart.x);
-    currentPos.y = currentStart.y + t * (currentEnd.y - currentStart.y);
-    currentPos.z = currentStart.z + t * (currentEnd.z - currentStart.z);
+    Serial.println(String("Pos: X=") + pos_end.x +
+                   " Y=" + pos_end.y +
+                   " Z=" + pos_end.z);
 
-    Angles a = get_angles(currentPos.x, currentPos.y, currentPos.z);
-    s1.write(a.s1);
-    s2.write(a.s2);
-    s3.write(a.s3);
-    s4.write(a.s4);
-    s5.write(a.s5);
-
-    Serial.print("Steg ");
-    Serial.print(currentStep);
-    Serial.print(": X=");
-    Serial.print(currentPos.x);
-    Serial.print(" Y=");
-    Serial.print(currentPos.y);
-    Serial.print(" Z=");
-    Serial.print(currentPos.z);
-    Serial.print(" | S1=");
-    Serial.print(a.s1);
-    Serial.print(" S2=");
-    Serial.print(a.s2);
-    Serial.print(" S3=");
-    Serial.println(a.s3);
-    Serial.print(" S4=");
-    Serial.println(a.s4);
-
-    currentStep++;
-    if (currentStep >= stepCount)
-    {
-        // sluta inte helt — håll positionen tills nästa bana kommer
-        motionActive = false;
-    }
+    Serial.println(String("Angles: S1=") + a.s1 +
+                   " S2=" + a.s2 +
+                   " S3=" + a.s3 +
+                   " S4=" + a.s4 +
+                   " S5=" + a.s5);
 }
 
-void setup()
+void go_home()
 {
-    Serial.begin(9600);
-    UART.begin(BAUD_UART);
-    s1.attach(SERVO1);
-    s2.attach(SERVO2);
-    s3.attach(SERVO3);
-    s4.attach(SERVO4);
-    s5.attach(SERVO5);
+    Serial.println("Ingen data på 8 s -> hemposition");
+    Angles home_ang = get_angles(pos_home.x, pos_home.y, pos_home.z);
 
-    // initposition
-    currentPos = {0, 20, 25};
-    currentStart = currentPos;
-    currentEnd = currentPos;
+    s1.setEaseTo(home_ang.s1, SERVO_SPEED);
+    s2.setEaseTo(home_ang.s2, s1.mMillisForCompleteMove);
+    s3.setEaseTo(home_ang.s3, s1.mMillisForCompleteMove);
+    s4.setEaseTo(home_ang.s4, s1.mMillisForCompleteMove);
+    s5.setEaseTo(home_ang.s5, s1.mMillisForCompleteMove);
 
-    Serial.println("Reaktiv rörelse redo (ny bana = direkt ny riktning)");
-    s1.write(90);
-    s2.write(90);
-    s3.write(0);
-    s4.write(90);
-    s5.write(90);
+    synchronizeAllServosStartAndWaitForAllServosToStop();
 }
 
 Optional<Packet> read_port()
@@ -280,7 +278,7 @@ Optional<Packet> read_port()
             return Optional<Packet>(); // ofullständigt paket
         }
 
-        // checksumkontroll: summera alla bytes utom start
+        // checksumkontroll
         uint8_t sum = 0;
         const uint8_t *bytes = (const uint8_t *)&pkt;
         for (size_t i = 1; i < sizeof(Packet) - 1; i++)
@@ -290,48 +288,14 @@ Optional<Packet> read_port()
         if (sum != pkt.checksum)
         {
             Serial.println("Checksum FAIL");
-            continue; // kasta och försök igen
+            continue;
         }
 
-        // här är paketet giltigt
-        Serial.println(String("Name: ") + pkt.name);
+        Serial.println(String("Name: ") + char(pkt.name));
         Serial.println(String("ErrX: ") + pkt.err_x);
         Serial.println(String("ErrY: ") + pkt.err_y);
         Serial.println(String("Distance: ") + pkt.dist);
         return Optional<Packet>(pkt);
     }
     return Optional<Packet>();
-}
-
-void goHome()
-{
-    Serial.println("Ingen data på 8 s -> hemposition");
-    s1.write(home_pos.s1);
-    s2.write(home_pos.s2);
-    s3.write(home_pos.s3);
-    s4.write(home_pos.s4);
-    s5.write(home_pos.s5);
-    motionActive = false; // stoppa ev. pågående bana
-}
-
-void loop()
-{
-    Optional<Packet> opt_pkt = read_port();
-
-    unsigned long now = millis();
-    updateMotion();
-
-    if (opt_pkt.hasValue())
-    {
-        Serial.println("Got packet");
-        Packet pkt = opt_pkt.getValue();
-        lastPathUpdate = now;
-        generatePath(pkt);
-    }
-
-    // nytt: gå hem via funktion
-    if (now - lastPathUpdate > NO_DETECT_TIMEOUT)
-    {
-        goHome();
-    }
 }
