@@ -10,14 +10,19 @@ from pyb import UART
 FACE_STEPS = 25
 FACE_SF = 1.25
 FACE_TH = 0.5
+
 PROFILE_STEPS = 25
 PROFILE_SF = 1.25
 PROFILE_TH = 0.5
-DISTANCE_DETECTION_THRESHOLD = 60
+
+DISTANCE_DETECTION_THRESHOLD = 600
+FACE_HEIGHT_MM = 250
+FOCAL_LENGTH = 195
 
 ########## options ##########
 USE_COLOR_CASCADE = True  # False requires sensor.(HQVGA)
 ENABLE_UART_COMM = True
+PROCESS_FPS = 10
 ENABLE_PROFILE_DETECTION = True
 ENABLE_DRAW_BOX = True
 ENABLE_DRAW_CROSS = True
@@ -146,7 +151,7 @@ def get_error(rect, img_w: int, img_h: int):
     return err_x, err_y
 
 
-def calibrate_focal_length(known_face_height_cm=25.0, known_distance_cm=25.0):
+def calibrate_focal_length(known_face_height_mm=250, known_distance_mm=250):
     fl = []
     while True:
         clock.tick()
@@ -157,7 +162,7 @@ def calibrate_focal_length(known_face_height_cm=25.0, known_distance_cm=25.0):
         for r in rect:
             face_height_px = r[3]
             if face_height_px > 0:
-                f_px = (face_height_px * known_distance_cm) / known_face_height_cm
+                f_px = (face_height_px * 10 * known_distance_mm) / known_face_height_mm
                 fl.append(f_px)
                 if len(fl) > 10:
                     return sum(fl) / len(fl)
@@ -167,16 +172,13 @@ distance_history = []
 
 
 def get_distance(rect):
-    FACE_HEIGHT_CM = 25.0
-    FOCAL_LENGTH = 195
-
     face_height_px = rect[3]
     if face_height_px == 0:
         return None
 
-    distance_cm = (FACE_HEIGHT_CM * FOCAL_LENGTH) / face_height_px
-    if distance_cm < DISTANCE_DETECTION_THRESHOLD:
-        distance_history.append(distance_cm)
+    distance_mm = (FACE_HEIGHT_MM * FOCAL_LENGTH) / face_height_px
+    if distance_mm < DISTANCE_DETECTION_THRESHOLD:
+        distance_history.append(distance_mm)
         if len(distance_history) > 2:
             distance_history.pop(0)
 
@@ -195,45 +197,58 @@ if ENABLE_UART_COMM:
         return pkt
 
 
+def elapsed(func, *args, **kwargs):
+    start = time.ticks_ms()
+    func(*args, **kwargs)
+    end = time.ticks_ms()
+    return time.ticks_diff(end, start)
+
+
+def eye_spy(img):
+    if USE_COLOR_CASCADE:
+        name, rect = detect_features(img)
+    else:
+        grey_buf.replace(image=img, hint=image.GRAYSCALE)
+        name, rect = detect_features(grey_buf)
+
+    for r in rect:
+        cx = r[0] + r[2] // 2
+        cy = r[1] + r[3] // 2
+
+        err_x, err_y = get_error(r, img.width(), img.height())
+        distance = get_distance(r)
+
+        if distance:
+            print(f"err x: {err_x}, err y: {err_y}, distance: {distance:.2f} mm")
+        else:
+            print("Incomplete data")
+
+        if ENABLE_UART_COMM and distance:
+            pkt = make_packet(name, err_x, err_y, distance)
+            uart.write(pkt)
+            print(f"TX: {list(pkt)}")
+
+        if ENABLE_DRAW_BOX:
+            img.draw_rectangle(r)
+        if ENABLE_DRAW_CROSS:
+            img.draw_cross(cx, cy, size=8)
+
+    if ENABLE_PRINT_FPS:
+        print(clock.fps())
+
+
 def main():
-    last_tx = 0
+    PROCESS_INTERVAL = 1000 // PROCESS_FPS
+    last_process = 0
+
     while True:
         clock.tick()
         img = sensor.snapshot()
-        if USE_COLOR_CASCADE:
-            name, rect = detect_features(img)
-        else:
-            grey_buf.replace(image=img, hint=image.GRAYSCALE)
-            name, rect = detect_features(grey_buf)
-
-        for r in rect:
-            cx = r[0] + r[2] // 2
-            cy = r[1] + r[3] // 2
-
-            err_x, err_y = get_error(r, img.width(), img.height())
-            distance = get_distance(r)
-
-            (
-                print(f"err x: {err_x}, err y: {err_y}, distance: {distance:.2f} cm")
-                if distance
-                else print("Incomplete data")
-            )
-
-            if ENABLE_UART_COMM and distance:
-                pkt = make_packet(name, err_x, err_y, distance)
-                now = time.ticks_ms()
-                if time.ticks_diff(now, last_tx) >= 1000:  # 1 Hz
-                    uart.write(pkt)
-                    print(f"TX: {list(pkt)}")
-                    last_tx = now
-
-            if ENABLE_DRAW_BOX:
-                img.draw_rectangle(r)
-            if ENABLE_DRAW_CROSS:
-                img.draw_cross(cx, cy, size=8)
-
-        if ENABLE_PRINT_FPS:
-            print(clock.fps())
+        now = time.ticks_ms()
+        if time.ticks_diff(now, last_process) >= PROCESS_INTERVAL:
+            last_process = now
+            elapsed_time = elapsed(eye_spy, img)
+            print(f"eye_spy took {elapsed_time} ms")
 
         gc.collect()
 

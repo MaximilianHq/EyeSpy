@@ -1,4 +1,4 @@
-k = 20; %mm
+k = 200; %mm
 a =@(y,z) atan2d(z,y);
 h =@(y,z) sqrt(y^2+z^2);
 b =@(y,z) acosd(h(y,z)/(2*k));
@@ -8,7 +8,7 @@ s2 =@(x,y,z) a(y,z)+b(y,z);
 s3 =@(x,y,z) 90-2*b(y,z);
 s4 =@(ss1,ss2,ss3) 180-ss2-ss3;
 
-pos = [0 20 30];
+pos = [200 200 250];
 R = r(pos(1), pos(2))
 S1 = s1(pos(1),pos(2),pos(3))
 S2 = s2(pos(1),R,pos(3))
