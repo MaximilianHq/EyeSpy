@@ -1,6 +1,5 @@
 #include <ServoEasing.hpp>
 #include <Optional.h>
-#include <SoftwareSerial.h>
 
 #define SERVO1 2
 #define SERVO2 3
@@ -9,9 +8,6 @@
 #define SERVO5 6
 
 #define BAUD_UART 9600
-
-// ===== UART COMM =====
-SoftwareSerial UART(A1, A2); // (RX,TX)
 
 struct __attribute__((packed)) Packet
 {
@@ -67,7 +63,7 @@ ServoEasy s1(-5, 0, 180, false);
 ServoEasy s2(10, 0, 180, false);
 ServoEasy s3(45, 0, 180, false);
 ServoEasy s4(-10, 0, 180, true);
-ServoEasy s5(10, 0, 180, false);
+ServoEasy s5(0, 0, 180, false);
 
 struct Angles
 {
@@ -99,25 +95,24 @@ const float LEN_ARM2 = 200; // upper arm length
 // ===== PARAMS =====
 const int WANTED_DIST = 500;                   // target distance[mm] face <-> camera
 const int DEADZONE_Y = 50;                     // Y-axis deadzone
-const float FEEDBACK_MULTIPLIER_Y = 1 / 3.0f;  // camera feedback multiplier
-const float FEEDBACK_MULTIPLIER_XY = 1 / 5.0f; // camera feedback multiplier
-const float SERVO_SPEED = 100;                 // servo movement speed ms (should match camera fps)
+const float FEEDBACK_MULTIPLIER_Y = 1 / 1.0f;  // camera feedback multiplier
+const float FEEDBACK_MULTIPLIER_XY = 1 / 1.0f; // camera feedback multiplier
+const float SERVO_SPEED = 20;                 // servo movement speed ms (should match camera fps)
 
 // ===== PROTOTYPES =====
-float rad2deg(const float val);                                // radian to degrees conversion
-float deg2rad(const float val);                                // deg to radian conversion
-Angles getAngles(const float x, const float y, const float z); // inverse kinematics implementation
-Point getPosition(const Angles &ang);                          // forward kinematics for current position
-void generatePath(const Packet &pkt);                          // generate target position with camera feedback
-void updateMotion();                                           // update motion
-void goHome();                                                 // move to default position
-Optional<Packet> readPort();                                   // read uart port
+float rad2deg(const float val);
+float deg2rad(const float val);
+Angles getAngles(const float x, const float y, const float z);
+Point getPosition(const Angles &ang);
+void generatePath(const Packet &pkt);
+void updateMotion();
+void goHome();
+Optional<Packet> readPort();
 
 // ===== SETUP =====
 void setup()
 {
-    Serial.begin(9600);
-    UART.begin(BAUD_UART);
+    Serial.begin(BAUD_UART);
 
     pos_current = pos_home;
     pos_start = pos_current;
@@ -131,12 +126,6 @@ void setup()
     s3.attach(SERVO3, setup_angles.s3);
     s4.attach(SERVO4, setup_angles.s4);
     s5.attach(SERVO5, setup_angles.s5);
-
-    // s1.setEasingType(EASE_CUBIC_IN_OUT);
-    // s2.setEasingType(EASE_CUBIC_IN_OUT);
-    // s3.setEasingType(EASE_CUBIC_IN_OUT);
-    // s4.setEasingType(EASE_CUBIC_IN_OUT);
-    // s5.setEasingType(EASE_CUBIC_IN_OUT);
 
     enableServoEasingInterrupt();
 
@@ -159,11 +148,9 @@ void loop()
         updateMotion();
     }
 
-    // feedback watchdog
     if (now - last_path_update > NO_DETECT_TIMEOUT &&
         now - last_home_time > NO_DETECT_TIMEOUT)
     {
-
         goHome();
         last_home_time = now;
     }
@@ -171,15 +158,8 @@ void loop()
 
 // ===== FUNCTIONS =====
 
-float rad2deg(const float val)
-{
-    return val * 180.0f / PI;
-}
-
-float deg2rad(const float val)
-{
-    return val * PI / 180.0f;
-}
+float rad2deg(const float val) { return val * 180.0f / PI; }
+float deg2rad(const float val) { return val * PI / 180.0f; }
 
 Angles getAngles(const float x, const float y, const float z)
 {
@@ -218,21 +198,14 @@ Point getPosition(const Angles &ang)
     float ang_s2 = deg2rad(s2.unprocessAngle(ang.s2));
     float ang_s3 = deg2rad(s3.unprocessAngle(ang.s3));
 
-    // Plan vy: först beräkna r (projektionen på xy) och z-höjden
-    float r = LEN_ARM1 * cos(ang_s2) + LEN_ARM2 * sin(ang_s2 + ang_s3); // s3 är inre vinkel, subtraheras
+    float r = LEN_ARM1 * cos(ang_s2) + LEN_ARM2 * sin(ang_s2 + ang_s3);
     float z = LEN_ARM1 * sin(ang_s2) - LEN_ARM2 * cos(ang_s2 + ang_s3);
 
-    // Rotera r i xy-planet enligt s1
     float x = r * cos(ang_s1);
     float y = r * sin(ang_s1);
 
-    Point p;
-    p.x = x;
-    p.y = y;
-    p.z = z;
-
-    Serial.println(String("Current position: x = ") +
-                   p.x + " y = " + p.y + " ");
+    Point p{x, y, z};
+    Serial.println(String("Current position: x = ") + p.x + " y = " + p.y);
     return p;
 }
 
@@ -269,11 +242,11 @@ void generatePath(const Packet &pkt)
 void updateMotion()
 {
     Angles a = getAngles(pos_end.x, pos_end.y, pos_end.z);
-    s1.setEaseTo(a.s1, (uint32_t)SERVO_SPEED);
-    s2.setEaseTo(a.s2, (uint32_t)SERVO_SPEED);
-    s3.setEaseTo(a.s3, (uint32_t)SERVO_SPEED);
-    s4.setEaseTo(a.s4, (uint32_t)SERVO_SPEED);
-    s5.setEaseTo(a.s5, (uint32_t)SERVO_SPEED);
+    s1.setEaseTo(a.s1, (float)SERVO_SPEED);
+    s2.setEaseTo(a.s2, (float)SERVO_SPEED);
+    s3.setEaseTo(a.s3, (float)SERVO_SPEED);
+    s4.setEaseTo(a.s4, (float)SERVO_SPEED);
+    s5.setEaseTo(a.s5, (float)SERVO_SPEED);
 
     synchronizeAllServosAndStartInterrupt();
 
@@ -289,7 +262,7 @@ void goHome()
     Serial.println("Ingen data på 8 s -> hemposition");
     Angles home_ang = getAngles(pos_home.x, pos_home.y, pos_home.z);
 
-    s1.setEaseTo(home_ang.s1, SERVO_SPEED);
+    s1.setEaseTo(home_ang.s1, (float)SERVO_SPEED);
     s2.setEaseTo(home_ang.s2, (uint32_t)s1.mMillisForCompleteMove);
     s3.setEaseTo(home_ang.s3, (uint32_t)s1.mMillisForCompleteMove);
     s4.setEaseTo(home_ang.s4, (uint32_t)s1.mMillisForCompleteMove);
@@ -300,27 +273,26 @@ void goHome()
 
 Optional<Packet> readPort()
 {
-    while (UART.available())
+    while (Serial.available())
     {
-        if (UART.peek() != '$')
+        if (Serial.peek() != '$')
         {
-            UART.read(); // kasta skräp
+            Serial.read(); // kasta skräp
             continue;
         }
 
-        if (UART.available() < sizeof(Packet))
+        if (Serial.available() < sizeof(Packet))
         {
             return Optional<Packet>(); // vänta tills hela paketet finns
         }
 
         Packet pkt;
-        int n = UART.readBytes((char *)&pkt, sizeof(Packet));
+        int n = Serial.readBytes((char *)&pkt, sizeof(Packet));
         if (n != sizeof(Packet))
         {
             return Optional<Packet>(); // ofullständigt paket
         }
 
-        // checksumkontroll
         uint8_t sum = 0;
         const uint8_t *bytes = (const uint8_t *)&pkt;
         for (size_t i = 1; i < sizeof(Packet) - 1; i++)
