@@ -92,6 +92,10 @@ const Point pos_home = {0, 200, 250};        // return position
 const float LEN_ARM1 = 200; // lower arm length
 const float LEN_ARM2 = 200; // upper arm length
 
+// ===== NYA KONSTANTER FÖR RANDOM-RÖRELSE =====
+const unsigned long UPDATE_DELAY_MS = 1000; // 1 s mellan varje ny punkt
+unsigned long last_update_time = 0;
+
 // ===== PARAMS =====
 const int WANTED_DIST = 500;                   // target distance[mm] face <-> camera
 const int DEADZONE_Y = 50;                     // Y-axis deadzone
@@ -109,14 +113,21 @@ void updateMotion();
 void goHome();
 Optional<Packet> readPort();
 
+// NY PROTOTYP
+float randomFloat(float minVal, float maxVal);
+
 // ===== SETUP =====
 void setup()
 {
     Serial.begin(BAUD_UART);
 
+    // Seed till slumpgeneratorn
+    randomSeed(analogRead(A0));
+
     pos_current = pos_home;
     pos_start = pos_current;
     pos_end = pos_current;
+    last_path_update = millis();
 
     Angles setup_angles = getAngles(pos_home.x, pos_home.y, pos_home.z);
 
@@ -154,9 +165,36 @@ void loop()
         goHome();
         last_home_time = now;
     }
+
+    // ===== NY RANDOM-RÖRELSE VAR 1 s =====
+    if (now - last_update_time >= UPDATE_DELAY_MS)
+    {
+        last_update_time = now;
+
+        // Slumpa nya koordinater: 5 < x,y,z < 25
+        Point target;
+        target.x = randomFloat(5.0f, 25.0f);
+        target.y = randomFloat(5.0f, 25.0f);
+        target.z = randomFloat(5.0f, 25.0f);
+
+        pos_end = target;
+
+        Serial.println(String("Ny random punkt: x=") + target.x +
+                       " y=" + target.y +
+                       " z=" + target.z);
+
+        updateMotion();
+    }
 }
 
 // ===== FUNCTIONS =====
+
+float randomFloat(float minVal, float maxVal)
+{
+    // random(0, 10000) -> 0 .. 9999
+    float t = random(0, 10000) / 10000.0f;
+    return minVal + t * (maxVal - minVal);
+}
 
 float rad2deg(const float val) { return val * 180.0f / PI; }
 float deg2rad(const float val) { return val * PI / 180.0f; }
