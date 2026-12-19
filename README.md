@@ -7,9 +7,9 @@
 
 A face-tracking robotic camera arm using **closed-loop visual servoing** — combining onboard computer vision on an **OpenMV H7** with real-time forward/inverse kinematics on an **Arduino Uno**, built for the Microprocessor Project course (`TNE100`) at Linköping University.
 
-| CAD Model | Built Hardware |
-| :---: | :---: |
-| <img src="assets/frontpage.png" alt="EyeSpy CAD Render" width="280"/> | <img src="assets/built_arm.png" alt="Constructed EyeSpy Robotic Arm" width="280"/> |
+<p align="center">
+  <img src="assets/eyespy_cad.png" alt="EyeSpy CAD Render" width="320"/>
+</p>
 
 ---
 
@@ -29,17 +29,17 @@ Vision processing and motion control are decoupled across two processors communi
 
 ## Mechanical & Electrical Design
 
-- **Degrees of Freedom:** 3-DOF articulated arm (`3× MG996R`, 11 kg·cm @ 6.0 V) + 2-DOF camera mount (`2× MG90S`, 2.2 kg·cm @ 6.6 V).
-- **Kinematics Geometry:** Equal link lengths (`L1 = L2 = 200 mm`) to simplify analytical inverse kinematics.
-- **Torque Sizing:** Worst-case load at Servo 2 calculated to `5.52 kgf·cm`, giving ~2× safety margin with the MG996R actuators.
-- **Lightweight Construction:** 3D-printed **PLA** hubs/joints paired with laser-cut **balsa wood** arm links.
+- Degrees of Freedom: 3-DOF articulated arm (`3× MG996R`, 11 kg·cm @ 6.0 V) + 2-DOF camera mount (`2× MG90S`, 2.2 kg·cm @ 6.6 V).
+- Kinematics Geometry: Equal link lengths (`L1 = L2 = 200 mm`) to simplify analytical inverse kinematics.
+- Torque Sizing: Worst-case load at Servo 2 calculated to `5.52 kgf·cm`, giving ~2× safety margin with the MG996R actuators.
+- Lightweight Construction: 3D-printed **PLA** hubs/joints paired with laser-cut **balsa wood** arm links.
 
 ---
 
 ## Results & Engineering Takeaways
 
-- **Achieved:** Real-time 3-DOF face-centering with smooth continuous trajectory updates and automatic home-return watchdog.
-- **Limitations & Future Work:** Camera yaw/pitch rotation to face the user head-on was locked forward in v1. Mechanical backlash in the hobby servos caused slight wobble at target positions — future iterations could upgrade to stepper/BLDC motors with encoders or **Capstan drives** to eliminate play.
+- Achieved: Real-time 3-DOF face-centering with smooth continuous trajectory updates and automatic home-return watchdog.
+- Limitations & Future Work: Camera yaw/pitch rotation to face the user head-on was locked forward in v1. Mechanical backlash in the hobby servos caused slight wobble at target positions — future iterations could upgrade to stepper/BLDC motors with encoders or **Capstan drives** to eliminate play.
 
 ---
 
